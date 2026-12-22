@@ -1,0 +1,22 @@
+# Python environments and cache
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local IDE and environment settings
+.vscode/
+.idea/
+.env
+.env.*
+!.env.example
+
+# Built application files
+build/
+dist/
+*.spec
+
+# Local runtime / test output
+*.log
+*.sqlite3

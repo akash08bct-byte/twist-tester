@@ -1,8 +1,6 @@
 # Twist Tester — Desktop UI Starter Project
 
-A simple offline desktop application for the Twist Tester project. It follows the
-requested login → home START/STOP → Manual/Automatic selection → dashboard flow.
-The visual design uses navy, white, pale grey, green and red. No external assets are needed.
+An offline desktop application for setting up and reviewing manual and automatic twist tests.
 
 ## 1. Project structure
 
@@ -15,17 +13,15 @@ twist-tester/
 │   │   └── style.css        # Application styling
 │   └── js/
 │       ├── app.js           # Login, navigation, buttons and mode selection
-│       └── calculations.js  # Unit conversion and basic statistics
+│       ├── calculations.js  # Unit conversion and basic statistics
+│       └── calculations.test.js # Optional Node.js maths tests
 ├── templates/
-│   └── index.html           # Login, home, mode dialog and test screens
+│   └── index.html           # Login, home and test screens
 ├── .gitignore
 ├── app.py                   # Python application entry point
 ├── path.py                  # Central project paths
 ├── requirements.txt
-├── README.md
-└── tests/
-    ├── calculations.test.js # Optional Node.js maths tests
-    └── ui_test.py           # Optional Chromium/Playwright UI smoke test
+└── README.md
 ```
 
 ## 2. Setup on Windows 11 (Python 3.10)
@@ -67,15 +63,20 @@ This is demo authentication. The desktop app checks credentials in classes/bridg
 Username, password, show/hide password, Login. Wrong credentials show an error.
 
 ### Home
-START opens the mode selection dialog containing Manual and Automatic buttons.
-STOP changes the UI status to Stopped. Logout returns to the login page.
+Review the test parameters in the Home sidebar and choose **Confirm Parameters**. Confirmation locks the fields. Choose **Edit** to change them and confirm again.
+**New** clears the inputs and restores the default dropdown choices while keeping readings.
+Select a reading and choose **Reset** to clear only its measurements. The test number and machine remain. Select Manual Mode or Automatic Mode,
+then choose **START** to open the test with the confirmed settings locked.
 
 ### Manual and Automatic modes
 
-Manual mode keeps the five sample rows and appends the exact entered value in the selected unit. Press Enter or choose
-Add reading to record it. Undo last removes the latest recorded row.
-Home shows the recorded rows until logout or application exit. Changes to
-parameters apply to subsequent readings. Automatic mode shows fixed samples.
+Manual mode keeps the five sample rows and appends each value in the selected
+unit. Press Enter or choose Add reading. Undo last only affects the current run.
+Automatic mode displays the five fixed samples and their statistics.
+
+After **Stop**, choose **Start** to continue with the same mode and settings,
+or **Home** to change settings and select a mode again. Manual readings remain
+available on Home and in Manual Mode until logout or application exit.
 
 ## 4. How the code works
 
@@ -87,7 +88,7 @@ parameters apply to subsequent readings. Automatic mode shows fixed samples.
 application can open its HTML file regardless of the current working directory.
 
 `templates/index.html`: defines all screens. The hidden attribute controls which screen is
-visible. Automatic mode disables parameter editing.
+visible. Both test modes disable parameter editing.
 
 The stylesheet controls the layout. The app.js script handles login and navigation.
 Manual entries are displayed without conversion or rounding.
@@ -98,16 +99,5 @@ Manual entries are displayed without conversion or rounding.
 Node.js is needed ONLY for the optional maths test:
 
 ```powershell
-node tests/calculations.test.js
+node static/js/calculations.test.js
 ```
-
-The browser UI can also be opened directly with templates/index.html when testing.
-The optional end-to-end script requires Python Playwright and Chromium:
-
-```powershell
-python -m pip install playwright
-python -m playwright install chromium
-python tests/ui_test.py
-```
-
-The UI test checks login, manual entry, undo, fixed automatic readings and logout.

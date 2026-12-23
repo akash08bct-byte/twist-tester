@@ -6,50 +6,49 @@ function showScreen(name) {
   // Share one table between Home and both test modes.
   if (name !== "login") {
     const container = name === "home" ? $("home-readings") : $("test-results");
-    if (name === "home") container.appendChild($("readings-panel"));
-    else $("reading-form").after($("readings-panel"));
+    container.appendChild($("readings-panel"));
   }
   $("login").hidden = name !== "login";
   $("application").hidden = name === "login";
   $("home").hidden = name !== "home";
+  $("back-home").disabled = true;
   $("test-screen").hidden = name !== "test";
   window.scrollTo(0, 0);
 }
 
-// Load Qt's built-in WebChannel script only inside the desktop application.
-// Opening index.html directly in a browser remains useful for UI previews.
+let bridge = null;
 const desktopApp = typeof qt !== "undefined" && Boolean(qt.webChannelTransport);
-const bridgeReady = new Promise((resolve) => {
-  if (!desktopApp) return resolve(null);
-  const script = document.createElement("script");
-  script.src = "qrc:///qtwebchannel/qwebchannel.js";
-  const timeout = setTimeout(() => resolve(null), 5000);
-  script.onload = () => {
-    new QWebChannel(qt.webChannelTransport, (channel) => {
-      clearTimeout(timeout);
-      resolve(channel.objects.bridge || null);
-    });
-  };
-  script.onerror = () => {
+const submit = $("login-form").querySelector('button[type="submit"]');
+
+document.addEventListener("DOMContentLoaded", function () {
+  if (!desktopApp) return;
+  submit.disabled = true;
+
+  function connectionFailed() {
+    $("login-error").textContent = "Python bridge unavailable. Restart the application.";
+    $("login-error").hidden = false;
+  }
+
+  if (typeof QWebChannel !== "function") return connectionFailed();
+  const timeout = setTimeout(connectionFailed, 5000);
+  new QWebChannel(qt.webChannelTransport, function (channel) {
     clearTimeout(timeout);
-    resolve(null);
-  };
-  document.head.appendChild(script);
+    bridge = channel.objects.bridge;
+    if (!bridge || typeof bridge.validateLogin !== "function") return connectionFailed();
+    $("login-error").hidden = true;
+    submit.disabled = false;
+    console.log("Bridge connected");
+  });
 });
 
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const submit = $("login-form").querySelector('button[type="submit"]');
+  if (submit.disabled || (desktopApp && !bridge)) return;
   submit.disabled = true;
   $("login-error").hidden = true;
   const username = $("username").value.trim();
   const password = $("password").value;
   try {
-    const bridge = await bridgeReady;
-    if (desktopApp && !bridge) {
-      throw new Error("Python bridge unavailable. Restart the application.");
-    }
-
     // Demo authentication only, including the browser-only preview fallback.
     const valid = bridge
       ? await new Promise(resolve => bridge.validateLogin(username, password, resolve))
@@ -61,7 +60,8 @@ $("login-form").addEventListener("submit", async (event) => {
     $("show-password").textContent = "Show";
     $("show-password").setAttribute("aria-label", "Show password");
     showScreen("home");
-    $("home-start").focus();
+    updateTable();
+    fields.operator.focus();
   } catch (error) {
     $("login-error").textContent = error.message;
     $("login-error").hidden = false;
@@ -77,61 +77,82 @@ $("show-password").addEventListener("click", () => {
   $("show-password").setAttribute("aria-label", showing ? "Show password" : "Hide password");
 });
 
-function openModeDialog() {
-  $("mode-dialog").hidden = false;
-  $("application").inert = true;
-  $("manual-mode").focus();
-}
-
-function closeModeDialog(focusHome = true) {
-  $("mode-dialog").hidden = true;
-  $("application").inert = false;
-  if (focusHome) $("home-start").focus();
-}
-
-$("home-start").addEventListener("click", openModeDialog);
-$("cancel-mode").addEventListener("click", () => closeModeDialog());
-$("mode-dialog").addEventListener("click", (event) => {
-  if (event.target === $("mode-dialog")) closeModeDialog();
-});
-document.addEventListener("keydown", (event) => {
-  if ($("mode-dialog").hidden) return;
-  if (event.key === "Escape") closeModeDialog();
-  if (event.key === "Tab") {
-    const buttons = [...$("mode-dialog").querySelectorAll("button")];
-    if (event.shiftKey && document.activeElement === buttons[0]) {
-      event.preventDefault();
-      buttons[buttons.length - 1].focus();
-    } else if (!event.shiftKey && document.activeElement === buttons[buttons.length - 1]) {
-      event.preventDefault();
-      buttons[0].focus();
-    }
-  }
-});
-
 const parameters = $("parameter-form");
 const fields = parameters.elements;
 const reading = $("reading");
 const body = $("readings-body");
-const sampleCount = body.rows.length;
+let sampleRows = Array.from(body.rows);
+const originalSamples = body.innerHTML;
+let selectedRow = null;
 const overview = document.querySelector(".summary");
 const sampleOverview = overview.cloneNode(true);
+const originalOverview = sampleOverview.innerHTML;
 const entries = [];
-let manualSettings = {};
-let draft = "";
+const modes = { manual: $("manual-mode"), automatic: $("automatic-mode") };
+let confirmed = null;
+let mode = "";
+let running = false;
+let completedCount = 0;
+
+function selectRow(row) {
+  if (selectedRow) selectedRow.setAttribute("aria-selected", "false");
+  selectedRow = row;
+  if (row) row.setAttribute("aria-selected", "true");
+  $("reset-reading").disabled = !row || !row.cells[2].textContent && !row.cells[3].textContent;
+  $("reset-reading").textContent = row ? "Reset #" + row.cells[0].textContent : "Reset row";
+}
+
+function enableSelection(row) {
+  row.tabIndex = 0;
+  row.addEventListener("click", () => selectRow(row));
+  row.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      selectRow(row);
+    }
+  });
+}
+sampleRows.forEach(enableSelection);
+
+function updateStatistics() {
+  const table = $("stats-body");
+  table.textContent = "";
+  const rows = Array.from(body.rows).filter(row => !row.hidden);
+  ["TPI", "TPM", "TM (Ne)"].forEach((unit, index) => {
+    const values = rows.map(row => row.cells[index + 2].textContent).filter(Boolean).map(Number);
+    const { average, sd, cv, min, max } = TwistMath.summary(values);
+    const row = table.insertRow();
+    row.insertCell().textContent = unit;
+    for (const value of [average, sd, cv, min, max]) {
+      row.insertCell().textContent = TwistMath.format(value);
+    }
+    if (index < 2) sampleOverview.querySelectorAll("strong")[index + 2].textContent = TwistMath.format(average);
+  });
+}
+
+$("reset-reading").addEventListener("click", () => {
+  if (!selectedRow || selectedRow.hidden) return;
+  const entry = entries.find(item => item.row === selectedRow);
+  for (const column of [2, 3, 4]) selectedRow.cells[column].textContent = "";
+  if (entry) entry.value = "";
+  selectRow(null);
+  updateTable(mode === "automatic" && !$("test-screen").hidden);
+});
 
 function updateTable(automatic = false) {
-  const count = automatic ? 0 : entries.length;
-  $("reading-count").textContent = (sampleCount + count) + " tests";
-  $("data-source").textContent = automatic ? "Sample data - Read only"
-    : sampleCount + " samples + " + count + " manual";
-  $("undo").disabled = !count;
+  updateStatistics();
+  const samples = sampleRows.filter(row => row.cells[2].textContent).length;
+  const recorded = automatic ? [] : entries.filter(entry => entry.value);
+  const count = recorded.length;
+  $("reading-count").textContent = (samples + count) + " tests";
+  $("data-source").textContent = automatic ? "Sample data"
+    : samples + " samples + " + count + " manual";
+  $("undo").disabled = !running || automatic || entries.length <= completedCount;
   $("reading-unit").textContent = fields.twistUnit.value;
-  $("entry-message").textContent = "Press Enter or Add reading to append a row in the selected unit.";
   if (!count) {
     overview.innerHTML = sampleOverview.innerHTML;
   } else {
-    const last = entries[count - 1];
+    const last = recorded[count - 1];
     const values = [last.machine, last.lot, last.unit, last.value];
     overview.querySelectorAll("strong").forEach((node, i) => {
       node.textContent = values[i];
@@ -143,7 +164,8 @@ function updateTable(automatic = false) {
 }
 
 $("last-reading").addEventListener("click", () => {
-  body.lastElementChild.scrollIntoView({block: "center"});
+  const latest = entries.filter(entry => entry.value).pop();
+  if (latest) latest.row.scrollIntoView({ block: "center" });
 });
 window.addEventListener("scroll", () => {
   $("page-top").hidden = window.scrollY < 40;
@@ -151,82 +173,143 @@ window.addEventListener("scroll", () => {
 $("page-top").addEventListener("click", () => window.scrollTo(0, 0));
 
 function revealLatestReading() {
-  const form = $("reading-form");
-  $("test-results").style.setProperty("--entry-height", form.offsetHeight + "px");
-  reading.focus({preventScroll: true});
-  body.lastElementChild.scrollIntoView({block: "nearest"});
+  reading.focus({ preventScroll: true });
+  const scroll = body.closest(".table-scroll");
+  scroll.scrollTop = scroll.scrollHeight;
 }
 
-parameters.addEventListener("submit", event => event.preventDefault());
-fields.twistUnit.addEventListener("change", () => {
-  $("reading-unit").textContent = fields.twistUnit.value;
+function updateSetup() {
+  $("parameter-status").textContent = confirmed ? "Test Parameters Confirmed" : "";
+  $("parameter-fields").disabled = Boolean(confirmed);
+  $("new-test").disabled = Boolean(confirmed);
+  $("edit-parameters").hidden = !confirmed;
+  $("confirm-parameters").hidden = Boolean(confirmed);
+  for (const [name, radio] of Object.entries(modes)) {
+    radio.disabled = !confirmed || running;
+    radio.checked = mode === name;
+  }
+  $("home-start").disabled = !confirmed || !mode || running;
+  $("home-status").parentElement.classList.remove("stopped");
+  $("home-status").textContent = !confirmed ? "Confirm parameters to select a mode" : mode ? "Ready" : "Select a mode";
+}
+
+function editParameters() {
+  confirmed = null;
+  mode = "";
+  selectRow(null);
+  updateSetup();
+  fields.operator.focus();
+}
+
+$("edit-parameters").addEventListener("click", () => {
+  if (!running) editParameters();
 });
+$("new-test").addEventListener("click", () => {
+  if (running || confirmed) return;
+  parameters.reset();
+  parameters.querySelectorAll("input").forEach(input => { input.value = ""; });
+  editParameters();
+});
+
+parameters.addEventListener("submit", event => {
+  event.preventDefault();
+  if (running || confirmed || !parameters.reportValidity()) return;
+  confirmed = Object.fromEntries(new FormData(parameters));
+  updateSetup();
+});
+
+for (const [name, radio] of Object.entries(modes)) {
+  radio.addEventListener("change", () => {
+    if (!confirmed || running) return;
+    mode = name;
+    updateSetup();
+  });
+}
+
 $("reading-form").addEventListener("submit", event => {
   event.preventDefault();
-  if (!parameters.reportValidity() || !reading.value) return;
-  const unit = fields.twistUnit.value;
+  if (!running || mode !== "manual" || !reading.reportValidity()) return;
+  const { machine, lot, twistUnit: unit } = confirmed;
   const value = reading.value;
   const row = body.insertRow();
-  const machine = fields.machine.value;
-  entries.push({row, machine, lot: fields.lot.value, unit, value});
+  enableSelection(row);
+  selectRow(null);
+  entries.push({ row, machine, lot, unit, value });
   const cells = [body.rows.length, machine, unit === "TPI" ? value : "",
-    unit === "TPM" ? value : "", ""];
+  unit === "TPM" ? value : "", ""];
   cells.forEach(text => { row.insertCell().textContent = text; });
   reading.value = "";
   updateTable();
   revealLatestReading();
 });
 $("undo").addEventListener("click", () => {
-  if (entries.length) entries.pop().row.remove();
+  if (!running || mode !== "manual" || entries.length <= completedCount) return;
+  selectRow(null);
+  entries.pop().row.remove();
   updateTable();
   revealLatestReading();
 });
 
-function selectMode(title) {
-  const manual = title === "Manual Mode";
-  $("parameter-fields").disabled = !manual;
+$("home-start").addEventListener("click", () => {
+  if (running || !confirmed || !mode) return;
+  selectRow(null);
+  running = true;
+  updateSetup();
+  const manual = mode === "manual";
+  $("logout").disabled = true;
+  $("test-screen").dataset.mode = mode;
+  $("test-stop").disabled = false;
+  $("test-status").textContent = "Running";
+  $("mode-title").textContent = manual ? "Manual Mode" : "Automatic Mode";
+  $("mode-description").textContent = manual ? "Press Enter to add a reading." : "Fixed sample readings and statistics.";
   $("reading-form").hidden = !manual;
-  $("test-status").textContent = manual ? "Manual entry" : "Read only";
-  $("mode-description").textContent = manual ? "Set the parameters, then enter each reading." : "Fixed sample readings and statistics.";
-  parameters.reset();
-  if (manual) {
-    for (const [name, value] of Object.entries(manualSettings)) fields.namedItem(name).value = value;
-    reading.value = draft;
-  }
-  $("statistics").hidden = manual;
   entries.forEach(entry => { entry.row.hidden = !manual; });
-  $("mode-title").textContent = title;
-  closeModeDialog(false);
   showScreen("test");
   updateTable(!manual);
-  if (manual) revealLatestReading();
-}
+  if (manual) reading.focus({ preventScroll: true });
+  else $("test-stop").focus();
+});
 
-$("manual-mode").addEventListener("click", () => selectMode("Manual Mode"));
-$("automatic-mode").addEventListener("click", () => selectMode("Automatic Mode"));
-$("home-stop").addEventListener("click", () => {
+$("test-stop").addEventListener("click", () => {
+  if (!running) return;
+  running = false;
+  completedCount = entries.length;
+  $("undo").disabled = true;
+  reading.value = "";
+  $("reading-form").hidden = true;
+  $("test-stop").disabled = true;
+  $("test-status").textContent = "Stopped";
+  $("mode-description").textContent = "Select Start to continue or Home to change settings.";
+  $("back-home").disabled = false;
+  updateSetup();
+  $("home-start").focus();
+});
+
+$("back-home").addEventListener("click", () => {
+  if (running) return;
+  selectRow(null);
+  $("logout").disabled = false;
+  mode = "";
+  updateSetup();
   $("home-status").parentElement.classList.add("stopped");
   $("home-status").textContent = "Stopped";
-});
-$("back-home").addEventListener("click", () => {
-  $("home-status").parentElement.classList.remove("stopped");
-  $("home-status").textContent = "Ready";
-  if (!$("parameter-fields").disabled) {
-    manualSettings = Object.fromEntries(new FormData(parameters));
-    draft = reading.value;
-  }
   showScreen("home");
   entries.forEach(entry => { entry.row.hidden = false; });
   updateTable();
 });
+
 $("logout").addEventListener("click", () => {
-  $("home-status").parentElement.classList.remove("stopped");
-  $("home-status").textContent = "Ready";
-  entries.forEach(entry => entry.row.remove());
-  entries.length = 0;
-  manualSettings = {};
-  draft = reading.value = "";
+  if (running) return;
+  selectRow(null);
+  body.innerHTML = originalSamples;
+  sampleRows = Array.from(body.rows);
+  sampleRows.forEach(enableSelection);
+  sampleOverview.innerHTML = originalOverview;
+  entries.length = completedCount = 0;
+  confirmed = null;
+  mode = "";
   parameters.reset();
+  updateSetup();
   updateTable(true);
   showScreen("login");
   $("username").focus();

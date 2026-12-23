@@ -1,12 +1,17 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Twist Tester</title>
   <link rel="stylesheet" href="../static/css/style.css">
+  <script defer src="../static/js/calculations.js"></script>
   <script defer src="../static/js/app.js"></script>
+  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+
 </head>
+
 <body>
   <main id="login" class="login-screen">
     <section class="login-box">
@@ -30,131 +35,208 @@
 
   <div id="application" hidden>
     <header class="topbar">
-      <div class="brand"><img class="brand-mark small" src="../static/img/logo.png" alt=""><span>Twist Tester</span></div>
-      <div class="topbar-actions"><span id="operator-label">Operator &nbsp; <strong>admin</strong></span><button id="logout" class="outline-light" type="button">Log out</button></div>
+      <div class="brand"><img class="brand-mark small" src="../static/img/logo.png" alt=""><span>Twist Tester</span>
+      </div>
+      <nav class="test-actions" aria-label="Test controls">
+        <button id="new-test" type="button">New test</button>
+        <button id="home-start" type="button" disabled>Start</button>
+        <button id="reset-reading" type="button" title="Select a reading to reset its values" disabled>Reset
+          row</button>
+        <button id="test-stop" type="button" class="stop" disabled>Stop</button>
+      </nav>
+      <div class="topbar-actions"><span id="operator-label">Operator &nbsp; <strong>admin</strong></span><button
+          id="logout" class="outline-light" type="button">Log out</button></div>
     </header>
 
-    <main id="home" class="screen home-screen">
-      <section class="home-panel">
-        <h1>Test overview</h1>
-        <div class="home-status"><span class="status-dot"></span><span id="home-status" role="status">Ready</span></div>
-        <div class="home-controls">
-          <button id="home-start" class="start big-button"><span class="button-symbol" aria-hidden="true">▶</span>START</button>
-          <button id="home-stop" class="stop big-button"><span class="button-symbol" aria-hidden="true">■</span>STOP</button>
+    <main id="home" class="screen home-screen workspace">
+      <section class="panel parameters">
+        <div class="section-head">
+          <h2>Test Parameters</h2>
         </div>
+        <form id="parameter-form">
+          <fieldset id="parameter-fields">
+            <div class="field-grid">
+              <label class="wide">Operator<input name="operator" pattern=".*\S.*" title="Enter a value" value="Admin"
+                  required></label>
+              <label>Department<input name="department" pattern=".*\S.*" title="Enter a value" value="Ring Frame"
+                  required></label>
+              <label>Machine No.<input name="machine" pattern=".*\S.*" title="Enter a value" value="RF1"
+                  required></label>
+              <label>Lot No.<input name="lot" pattern=".*\S.*" title="Enter a value" value="LOT001" required></label>
+              <label>No. of Tests<input name="tests" type="number" value="5" min="1" max="1000" step="1"
+                  required></label>
+              <label>Count Type<select name="countType">
+                  <option value="Ne">Ne (cotton)</option>
+                  <option value="Other">Other / unspecified</option>
+                </select></label>
+              <label>Nominal Count<input name="nominalCount" type="number" value="20" min="0.001" step="any"
+                  required></label>
+              <label>Nominal Twist<input name="nominalTwist" type="number" value="30" min="0" step="any"
+                  required></label>
+              <label>Twist Unit<select name="twistUnit">
+                  <option>TPI</option>
+                  <option>TPM</option>
+                </select></label>
+              <label>Twist Constant<input name="twistConstant" type="number" value="0" step="any" required></label>
+              <label>Twist Wheel<input name="twistWheel" type="number" value="0" min="0" step="any" required></label>
+              <label>Elongation (mm)<input name="elongation" type="number" value="0" step="any" required></label>
+              <label>Specimen Length<input name="length" type="number" value="2" min="0.001" step="any"
+                  required></label>
+              <label>Length Unit<select name="lengthUnit">
+                  <option>Inches</option>
+                  <option>mm</option>
+                  <option>cm</option>
+                </select></label>
+              <label>Direction<select name="direction">
+                  <option>Z</option>
+                  <option>S</option>
+                </select></label>
+              <label>Type of Yarn<select name="yarnType">
+                  <option>Single</option>
+                  <option>Plied</option>
+                  <option>Other</option>
+                </select></label>
+              <label>Shift<select name="shift">
+                  <option>A</option>
+                  <option>B</option>
+                  <option>C</option>
+                </select></label>
+            </div>
+          </fieldset>
+          <div class="control-group" id="confirmation">
+            <button class="primary" id="confirm-parameters" type="submit">Confirm Parameters</button>
+            <span id="parameter-status" role="status"></span>
+            <button id="edit-parameters" type="button" class="secondary" hidden>Edit</button>
+          </div>
+        </form>
       </section>
-      <section class="summary" aria-label="Reading summary">
-        <div><span>Machine</span><strong>RF1</strong></div>
-        <div><span>Lot number</span><strong>LOT001</strong></div>
-        <div><span>Average TPI</span><strong>24.60</strong></div>
-        <div><span>Average TPM</span><strong>968.50</strong></div>
-      </section>
-      <div id="home-readings"></div>
+      <div>
+        <div class="mode-choices" role="radiogroup" aria-labelledby="mode-heading">
+          <h2 id="mode-heading">Test Mode Selection</h2>
+          <label><input id="manual-mode" type="radio" name="test-mode" value="manual" disabled><span>Manual
+              Mode</span></label>
+          <label><input id="automatic-mode" type="radio" name="test-mode" value="automatic" disabled><span>Automatic
+              Mode</span></label>
+        </div>
+        <section class="summary" aria-label="Reading summary">
+          <div><span>Machine</span><strong>RF1</strong></div>
+          <div><span>Lot number</span><strong>LOT001</strong></div>
+          <div><span>Average TPI</span><strong>24.60</strong></div>
+          <div><span>Average TPM</span><strong>968.50</strong></div>
+        </section>
+        <div id="home-readings"></div>
+      </div>
     </main>
 
     <main id="test-screen" class="screen" hidden>
       <div class="page-head">
+        <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+          stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path id="manual-icon" d="M4 16L16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4M13 21h8" />
+          <path id="automatic-icon" d="M3 12h4l3-8 4 16 3-8h4" />
+        </svg>
         <div>
-          <button id="back-home" type="button" class="text-btn">← Home</button>
           <h1 id="mode-title">Manual Mode</h1>
           <p id="mode-description" class="muted">Fixed sample readings and statistics.</p>
         </div>
-        <div class="control-group">
-          <span id="test-status" class="status-pill" role="status">Read only</span>
-        </div>
+        <form id="reading-form" hidden>
+          <label for="reading">Measured twist (<span id="reading-unit">TPI</span>)</label>
+          <input id="reading" type="text" inputmode="decimal" pattern="[0-9]*[.]?[0-9]+"
+            title="Enter a non-negative number" autocomplete="off" required placeholder="Enter value">
+          <button id="add-reading" type="submit" class="primary">Add reading</button>
+          <button id="undo" type="button" class="secondary">Undo last</button>
+        </form>
+        <button id="back-home" class="secondary" disabled type="button">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linejoin="round">
+            <path d="M3 10l9-8 9 8v11h-7v-7h-4v7H3z" />
+          </svg>
+          Home
+        </button>
       </div>
 
-      <div class="workspace">
-        <section class="panel parameters">
-          <div class="section-head"><h2>Test parameters</h2></div>
-          <form id="parameter-form">
-            <fieldset id="parameter-fields" disabled>
-              <div class="field-grid">
-                <label class="wide">Operator<input name="operator" value="Admin" required></label>
-                <label>Department<input name="department" value="Ring Frame" required></label>
-                <label>Machine No.<input name="machine" value="RF1" required></label>
-                <label>Lot No.<input name="lot" value="LOT001" required></label>
-                <label>No. of Tests<input name="tests" type="number" value="5" min="1" max="1000" step="1" required></label>
-                <label>Count Type<select name="countType"><option value="Ne">Ne (cotton)</option><option value="Other">Other / unspecified</option></select></label>
-                <label>Nominal Count<input name="nominalCount" type="number" value="20" min="0.001" step="any" required></label>
-                <label>Nominal Twist<input name="nominalTwist" type="number" value="30" min="0" step="any" required></label>
-                <label>Twist Unit<select name="twistUnit"><option>TPI</option><option>TPM</option></select></label>
-                <label>Twist Constant<input name="twistConstant" type="number" value="0" step="any" required></label>
-                <label>Twist Wheel<input name="twistWheel" type="number" value="0" min="0" step="any" required></label>
-                <label>Elongation (mm)<input name="elongation" type="number" value="0" step="any" required></label>
-                <label>Specimen Length<input name="length" type="number" value="2" min="0.001" step="any" required></label>
-                <label>Length Unit<select name="lengthUnit"><option>Inches</option><option>mm</option><option>cm</option></select></label>
-                <label>Direction<select name="direction"><option>Z</option><option>S</option></select></label>
-                <label>Type of Yarn<select name="yarnType"><option>Single</option><option>Plied</option><option>Other</option></select></label>
-                <label>Shift<select name="shift"><option>A</option><option>B</option><option>C</option></select></label>
-              </div>
-            </fieldset>
-          </form>
+      <div class="results" id="test-results">
+        <section class="panel table-panel" id="readings-panel">
+          <div class="section-head">
+            <h2>Test readings <span id="reading-count" class="count">5 tests</span></h2>
+            <button id="last-reading" class="text-btn" type="button" hidden>Last reading &darr;</button>
+            <span id="data-source" class="small-text muted">Select a row to reset its values</span>
+          </div>
+          <div class="table-scroll" tabindex="0" aria-label="Test readings">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Test No.</th>
+                  <th scope="col">Machine</th>
+                  <th scope="col" title="Turns per inch">TPI</th>
+                  <th scope="col" title="Turns per metre">TPM</th>
+                  <th scope="col" title="Twist multiplier">TM (Ne)</th>
+                </tr>
+              </thead>
+              <tbody id="readings-body">
+                <tr>
+                  <td>1</td>
+                  <td>RF1</td>
+                  <td>23.60</td>
+                  <td>929.13</td>
+                  <td>5.28</td>
+                </tr>
+                <tr>
+                  <td>2</td>
+                  <td>RF1</td>
+                  <td>25.00</td>
+                  <td>984.25</td>
+                  <td>5.59</td>
+                </tr>
+                <tr>
+                  <td>3</td>
+                  <td>RF1</td>
+                  <td>24.80</td>
+                  <td>976.38</td>
+                  <td>5.55</td>
+                </tr>
+                <tr>
+                  <td>4</td>
+                  <td>RF1</td>
+                  <td>25.00</td>
+                  <td>984.25</td>
+                  <td>5.59</td>
+                </tr>
+                <tr>
+                  <td>5</td>
+                  <td>RF1</td>
+                  <td>24.60</td>
+                  <td>968.50</td>
+                  <td>5.50</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="stats-grid" id="statistics">
+            <table aria-label="Reading statistics">
+              <thead>
+                <tr>
+                  <th>Unit</th>
+                  <th>Avg.</th>
+                  <th>SD</th>
+                  <th>CV %</th>
+                  <th>Min.</th>
+                  <th>Max.</th>
+                </tr>
+              </thead>
+              <tbody id="stats-body"></tbody>
+            </table>
+          </div>
+          <div class="table-status">
+            <div class="home-status"><span class="status-dot"></span><span id="home-status" role="status">Confirm
+                parameters to select a mode</span></div>
+            <span id="test-status" class="status-pill" role="status">Running</span>
+          </div>
         </section>
-
-        <div class="results" id="test-results">
-          <form id="reading-form" class="panel" hidden>
-            <div class="reading-controls">
-              <label for="reading">Measured twist (<span id="reading-unit">TPI</span>)
-                <input id="reading" type="text" inputmode="decimal" pattern="[0-9]*[.]?[0-9]+" title="Enter a non-negative number" autocomplete="off" required placeholder="Enter value">
-              </label>
-              <button id="add-reading" type="submit" class="primary">Add reading</button>
-              <button id="undo" type="button" class="secondary">Undo last</button>
-            </div>
-            <p id="entry-message" class="entry-message" role="status"></p>
-          </form>
-          <section class="panel table-panel" id="readings-panel">
-            <div class="section-head">
-              <h2>Test readings <span id="reading-count" class="count">5 tests</span></h2>
-              <button id="last-reading" class="text-btn" type="button" hidden>Last reading &darr;</button>
-              <span id="data-source" class="small-text muted">Sample data &middot; Read only</span>
-            </div>
-            <div class="table-scroll" tabindex="0" aria-label="Test readings">
-              <table>
-                <thead><tr><th scope="col">Test No.</th><th scope="col">Machine</th><th scope="col" title="Turns per inch">TPI</th><th scope="col" title="Turns per metre">TPM</th><th scope="col" title="Twist multiplier">TM (Ne)</th></tr></thead>
-                <tbody id="readings-body">
-                  <tr><td>1</td><td>RF1</td><td>23.60</td><td>929.13</td><td>5.28</td></tr>
-                  <tr><td>2</td><td>RF1</td><td>25.00</td><td>984.25</td><td>5.59</td></tr>
-                  <tr><td>3</td><td>RF1</td><td>24.80</td><td>976.38</td><td>5.55</td></tr>
-                  <tr><td>4</td><td>RF1</td><td>25.00</td><td>984.25</td><td>5.59</td></tr>
-                  <tr><td>5</td><td>RF1</td><td>24.60</td><td>968.50</td><td>5.50</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="panel table-panel" id="statistics">
-            <div class="section-head"><h2>Statistical summary</h2><span class="small-text muted">TPI and TPM</span></div>
-            <div class="stats-grid">
-              <table>
-                <thead><tr><th scope="col">Parameter</th><th scope="col" title="Turns per inch">TPI</th><th scope="col" title="Turns per metre">TPM</th></tr></thead>
-                <tbody id="stats-body">
-                  <tr><td>Average</td><td>24.60</td><td>968.50</td></tr>
-                  <tr><td>SD</td><td>0.58</td><td>22.96</td></tr>
-                  <tr><td>CV %</td><td>2.37</td><td>2.37</td></tr>
-                  <tr><td>Minimum</td><td>23.60</td><td>929.13</td></tr>
-                  <tr><td>Maximum</td><td>25.00</td><td>984.25</td></tr>
-                  <tr><td>Range</td><td>1.40</td><td>55.12</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <p class="muted small-text">SD = sample standard deviation. CV = coefficient of variation.</p>
-          </section>
-        </div>
       </div>
     </main>
     <button id="page-top" class="primary compact" type="button" hidden>Back to top &uarr;</button>
   </div>
-
-  <div id="mode-dialog" class="overlay" hidden>
-    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="mode-heading">
-      <h2 id="mode-heading">Select Test Mode</h2>
-      <div class="mode-choices">
-        <button id="manual-mode" class="mode-button" type="button"><span class="mode-icon" aria-hidden="true">✎</span><strong>Manual</strong><span>Enter test readings</span></button>
-        <button id="automatic-mode" class="mode-button" type="button"><span class="mode-icon" aria-hidden="true">⚙</span><strong>Automatic</strong><span>View fixed readings</span></button>
-      </div>
-      <button id="cancel-mode" class="secondary full" type="button">Cancel</button>
-    </section>
-  </div>
 </body>
+
 </html>

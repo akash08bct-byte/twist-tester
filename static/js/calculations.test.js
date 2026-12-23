@@ -1,5 +1,5 @@
 const assert = require("assert");
-const { convertTwist, summary, format } = require("../static/js/calculations.js");
+const { convertTwist, summary, format } = require("./calculations.js");
 const near = (actual, expected) => assert(Math.abs(actual - expected) < 1e-8);
 const a = convertTwist(25, "TPI", 20, "Ne");
 near(a.tpm, 984.251968503937);

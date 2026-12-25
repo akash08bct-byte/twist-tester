@@ -34,7 +34,21 @@ document.addEventListener("DOMContentLoaded", function () {
   new QWebChannel(qt.webChannelTransport, function (channel) {
     clearTimeout(timeout);
     bridge = channel.objects.bridge;
-    if (!bridge || typeof bridge.validateLogin !== "function") return connectionFailed();
+
+    if (!bridge || typeof bridge.validateLogin !== "function" ||
+     !bridge.readingReceived || !bridge.plcStatus){ return connectionFailed();}
+
+    // Receive PLC readings
+    bridge.readingReceived.connect(function(value) {
+        console.log("PLC Reading:", value);
+        addAutomaticReading(value);
+    });
+
+    // Receive PLC status
+    bridge.plcStatus.connect(function(status) {
+        $("test-status").textContent = status;
+    });
+
     $("login-error").hidden = true;
     submit.disabled = false;
     console.log("Bridge connected");
@@ -94,6 +108,40 @@ let mode = "";
 let running = false;
 let completedCount = 0;
 
+function addAutomaticReading(value) {
+
+    const { machine, lot } = confirmed;
+
+    const result = TwistMath.convertTwist(Number(value))
+
+    const row = body.insertRow();
+
+    const cells = [
+        body.rows.length,
+        machine,
+        TwistMath.format(result.tpi),
+        TwistMath.format(result.tpm),
+    ];
+
+    cells.forEach(text => {
+        row.insertCell().textContent = text;
+    });
+
+    enableSelection(row);
+
+    entries.push({
+        row,
+        machine,
+        lot,
+        unit: "TPI",
+        value: String(value)
+    });
+
+    updateTable(false);
+    revealLatestReading();
+}
+
+
 function selectRow(row) {
   if (selectedRow) selectedRow.setAttribute("aria-selected", "false");
   selectedRow = row;
@@ -118,7 +166,7 @@ function updateStatistics() {
   const table = $("stats-body");
   table.textContent = "";
   const rows = Array.from(body.rows).filter(row => !row.hidden);
-  ["TPI", "TPM", "TM (Ne)"].forEach((unit, index) => {
+  ["TPI", "TPM"].forEach((unit, index) => {
     const values = rows.map(row => row.cells[index + 2].textContent).filter(Boolean).map(Number);
     const { average, sd, cv, min, max } = TwistMath.summary(values);
     const row = table.insertRow();
@@ -133,19 +181,18 @@ function updateStatistics() {
 $("reset-reading").addEventListener("click", () => {
   if (!selectedRow || selectedRow.hidden) return;
   const entry = entries.find(item => item.row === selectedRow);
-  for (const column of [2, 3, 4]) selectedRow.cells[column].textContent = "";
+  for (const column of [2, 3]) selectedRow.cells[column].textContent = "";
   if (entry) entry.value = "";
-  selectRow(null);
-  updateTable(mode === "automatic" && !$("test-screen").hidden);
+  updateTable();
 });
 
 function updateTable(automatic = false) {
   updateStatistics();
-  const samples = sampleRows.filter(row => row.cells[2].textContent).length;
-  const recorded = automatic ? [] : entries.filter(entry => entry.value);
+  const samples = sampleRows.filter(row => !row.hidden && row.cells[2].textContent).length;
+  const recorded = entries.filter( entry => !entry.row.hidden && entry.value);
   const count = recorded.length;
   $("reading-count").textContent = (samples + count) + " tests";
-  $("data-source").textContent = automatic ? "Sample data"
+  $("data-source").textContent = mode === "automatic" ? "Automatic readings"
     : samples + " samples + " + count + " manual";
   $("undo").disabled = !running || automatic || entries.length <= completedCount;
   $("reading-unit").textContent = fields.twistUnit.value;
@@ -212,10 +259,31 @@ $("new-test").addEventListener("click", () => {
 });
 
 parameters.addEventListener("submit", event => {
-  event.preventDefault();
-  if (running || confirmed || !parameters.reportValidity()) return;
-  confirmed = Object.fromEntries(new FormData(parameters));
-  updateSetup();
+    event.preventDefault();
+
+    if (running || confirmed || !parameters.reportValidity()) return;
+
+    if (!bridge || typeof bridge.save_parameters !== "function") {
+        alert("Python bridge unavailable.");
+        return;
+    }
+
+    const values = Object.fromEntries(new FormData(parameters));
+
+    bridge.save_parameters(JSON.stringify(values), function(parameterId) {
+
+        if (parameterId <= 0) {
+            alert("Failed to save test parameters.");
+            return;
+        }
+
+        confirmed = values;
+        confirmed.parameter_id = parameterId;
+
+        console.log("Parameters saved successfully. ID:", parameterId);
+
+        updateSetup();
+    });
 });
 
 for (const [name, radio] of Object.entries(modes)) {
@@ -227,21 +295,60 @@ for (const [name, radio] of Object.entries(modes)) {
 }
 
 $("reading-form").addEventListener("submit", event => {
-  event.preventDefault();
-  if (!running || mode !== "manual" || !reading.reportValidity()) return;
-  const { machine, lot, twistUnit: unit } = confirmed;
-  const value = reading.value;
-  const row = body.insertRow();
-  enableSelection(row);
-  selectRow(null);
-  entries.push({ row, machine, lot, unit, value });
-  const cells = [body.rows.length, machine, unit === "TPI" ? value : "",
-  unit === "TPM" ? value : "", ""];
-  cells.forEach(text => { row.insertCell().textContent = text; });
-  reading.value = "";
-  updateTable();
-  revealLatestReading();
+    event.preventDefault();
+
+    if (!running || mode !== "manual" || !reading.reportValidity()) return;
+
+    const { machine, lot } = confirmed;
+    const value = Number(reading.value);
+    const result = TwistMath.convertTwist(value);
+
+    let row = selectedRow;
+
+    if (!row) {
+        row = body.insertRow();
+        enableSelection(row);
+
+        const cells = [
+            body.rows.length,
+            machine,
+            TwistMath.format(result.tpi),
+            TwistMath.format(result.tpm)
+        ];
+
+        cells.forEach(text => {
+            row.insertCell().textContent = text;
+        });
+    } else {
+        row.cells[1].textContent = machine;
+        row.cells[2].textContent = TwistMath.format(result.tpi);
+        row.cells[3].textContent = TwistMath.format(result.tpm);
+    }
+
+    let entry = entries.find(item => item.row === row);
+
+    if (entry) {
+        entry.machine = machine;
+        entry.lot = lot;
+        entry.unit = "TPI";
+        entry.value = String(value);
+    } else {
+        entries.push({
+            row,
+            machine,
+            lot,
+            unit: "TPI",
+            value: String(value)
+        });
+    }
+
+    reading.value = "";
+    selectRow(null);
+
+    updateTable();
+    revealLatestReading();
 });
+
 $("undo").addEventListener("click", () => {
   if (!running || mode !== "manual" || entries.length <= completedCount) return;
   selectRow(null);
@@ -256,16 +363,26 @@ $("home-start").addEventListener("click", () => {
   running = true;
   updateSetup();
   const manual = mode === "manual";
+  sampleRows.forEach(row => {row.hidden = !manual;});
   $("logout").disabled = true;
   $("test-screen").dataset.mode = mode;
   $("test-stop").disabled = false;
   $("test-status").textContent = "Running";
   $("mode-title").textContent = manual ? "Manual Mode" : "Automatic Mode";
-  $("mode-description").textContent = manual ? "Press Enter to add a reading." : "Fixed sample readings and statistics.";
+  $("mode-description").textContent = manual ? "Press Enter to add a reading." : "PLC readings and statistics.";
   $("reading-form").hidden = !manual;
   entries.forEach(entry => { entry.row.hidden = !manual; });
   showScreen("test");
-  updateTable(!manual);
+
+  if (mode === "automatic") {
+      if (!bridge) {
+          $("test-status").textContent = "Python bridge unavailable";
+          return;
+      }
+      bridge.start_automatic();
+  }
+
+  updateTable(false);
   if (manual) reading.focus({ preventScroll: true });
   else $("test-stop").focus();
 });
@@ -281,6 +398,9 @@ $("test-stop").addEventListener("click", () => {
   $("test-status").textContent = "Stopped";
   $("mode-description").textContent = "Select Start to continue or Home to change settings.";
   $("back-home").disabled = false;
+  if (mode === "automatic" && bridge) {
+    bridge.stop_automatic();
+  }
   updateSetup();
   $("home-start").focus();
 });

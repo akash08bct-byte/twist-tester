@@ -1,0 +1,21 @@
+{
+    "test_parameters": {
+        "operator": "Admin",
+        "department": "Ring Frame",
+        "machine": "RF1",
+        "lot": "LOT001",
+        "tests": 5,
+        "countType": "Ne",
+        "nominalCount": 20,
+        "nominalTwist": 30,
+        "twistUnit": "TPI",
+        "twistConstant": 0,
+        "twistWheel": 0,
+        "elongation": 0,
+        "length": 2,
+        "lengthUnit": "Inches",
+        "direction": "Z",
+        "yarnType": "Single",
+        "shift": "A"
+    }
+}

@@ -1,23 +1,22 @@
 /* Small standalone maths module. Works in browser and Node tests. */
 (function (root) {
-  "use strict";
+"use strict";
 
-  function convertTwist(value, unit, nominalCount, countType) {
+// ========================================
+// 1. TPI / TPM CONVERSION
+// ========================================
+
+  function convertTwist(value, unit) {
     if (!Number.isFinite(value) || value < 0) {
-      throw new Error("Enter a non-negative finite twist value.");
+        throw new Error("Enter a valid non-negative twist value.");
     }
-    if (unit !== "TPI" && unit !== "TPM") {
-      throw new Error("Select a supported twist unit.");
-    }
-    // One inch is exactly 0.0254 metres.
-    const tpi = unit === "TPM" ? value * 0.0254 : value;
-    const tpm = tpi / 0.0254;
-    // Illustrative conventional cotton twist multiplier for Ne only.
-    const tm = countType === "Ne" && nominalCount > 0
-      ? tpi / Math.sqrt(nominalCount)
-      : null;
-    return { tpi, tpm, tm };
+
+    const tpi = value;
+    const tpm = value / 0.0254;
+
+    return { tpi, tpm };
   }
+
 
   function summary(values) {
     const n = values.length;

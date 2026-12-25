@@ -1,7 +1,7 @@
 {
     "test_parameters": {
         "operator": "Admin",
-        "department": "Ring Frame",
+        "department": "Rings Frame",
         "machine": "RF1",
         "lot": "LOT001",
         "tests": 5,

@@ -1,4 +1,3 @@
-/* Twist Tester UI prototype. No hardware commands, network calls or database. */
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -20,11 +19,24 @@ let bridge = null;
 const desktopApp = typeof qt !== "undefined" && Boolean(qt.webChannelTransport);
 const submit = $("login-form").querySelector('button[type="submit"]');
 
+function openHome() {
+  showScreen("home");
+  updateTable();
+  fields.operator.focus();
+}
+
+function showLogin() {
+  showScreen("login");
+  submit.disabled = false;
+  $("username").focus();
+}
+
 document.addEventListener("DOMContentLoaded", function () {
-  if (!desktopApp) return;
+  if (!desktopApp) return showLogin();
   submit.disabled = true;
 
   function connectionFailed() {
+    showScreen("login");
     $("login-error").textContent = "Python bridge unavailable. Restart the application.";
     $("login-error").hidden = false;
   }
@@ -36,7 +48,10 @@ document.addEventListener("DOMContentLoaded", function () {
     bridge = channel.objects.bridge;
 
     if (!bridge || typeof bridge.validateLogin !== "function" ||
-     !bridge.readingReceived || !bridge.plcStatus){ return connectionFailed();}
+     typeof bridge.isLoggedIn !== "function" || !bridge.readingReceived || !bridge.plcStatus){ return connectionFailed();}
+
+    bridge.settingsChanged.connect(receiveSettings);
+    bridge.load_settings(receiveSettings);
 
     // Receive PLC readings
     bridge.readingReceived.connect(function(value) {
@@ -44,13 +59,22 @@ document.addEventListener("DOMContentLoaded", function () {
         addAutomaticReading(value);
     });
 
+    bridge.settingsChanged.connect(receiveSettings);
+    bridge.load_settings(receiveSettings);
+
     // Receive PLC status
     bridge.plcStatus.connect(function(status) {
         $("test-status").textContent = status;
     });
 
     $("login-error").hidden = true;
-    submit.disabled = false;
+    bridge.isLoggedIn(function(loggedIn) {
+        if (loggedIn) {
+            openHome();
+        } else {
+            showLogin();
+        }
+    });
     console.log("Bridge connected");
   });
 });
@@ -73,9 +97,7 @@ $("login-form").addEventListener("submit", async (event) => {
     $("password").type = "password";
     $("show-password").textContent = "Show";
     $("show-password").setAttribute("aria-label", "Show password");
-    showScreen("home");
-    updateTable();
-    fields.operator.focus();
+    openHome();
   } catch (error) {
     $("login-error").textContent = error.message;
     $("login-error").hidden = false;
@@ -95,18 +117,72 @@ const parameters = $("parameter-form");
 const fields = parameters.elements;
 const reading = $("reading");
 const body = $("readings-body");
-let sampleRows = Array.from(body.rows);
-const originalSamples = body.innerHTML;
+const sampleRows = Array.from(body.rows);
 let selectedRow = null;
 const overview = document.querySelector(".summary");
 const sampleOverview = overview.cloneNode(true);
-const originalOverview = sampleOverview.innerHTML;
 const entries = [];
 const modes = { manual: $("manual-mode"), automatic: $("automatic-mode") };
 let confirmed = null;
 let mode = "";
 let running = false;
 let completedCount = 0;
+
+const controls = Array.from(parameters.querySelectorAll("[name]"));
+const numericControls = new Set(controls.filter(field => field.type === "number"));
+let baseline = null;
+let saving = false;
+const settingsError = $("settings-error");
+
+// Load test parameters
+function showSettingsError(message) {
+    settingsError.textContent = message;
+    settingsError.hidden = !message;
+}
+
+function populate(values, previous) {
+    for (const field of controls) {
+        const value = values[field.name];
+        if (previous && previous[field.name] === value) continue;
+
+        const text = value === undefined ? "" : value;
+
+        if (field.tagName === "SELECT") {
+            const extra = field.querySelector("[data-custom]");
+            if (extra) extra.remove();
+            if (text && !Array.from(field.options).some(option => option.value === text)) {
+                const option = new Option(text, text);
+                option.dataset.custom = "true";
+                field.add(option);
+            }
+        }
+
+        if (numericControls.has(field)) field.type = "number";
+        field.value = text;
+        if (numericControls.has(field) && field.value !== text) {
+            field.type = "text";
+            field.value = text;
+        }
+    }
+}
+
+function receiveSettings(payload) {
+    const { values, error } = JSON.parse(payload);
+    showSettingsError(error);
+    populate(values, baseline);
+    baseline = values;
+    if (confirmed && !running) reconcileConfirmation();
+}
+
+function reconcileConfirmation() {
+    if (confirmed && controls.some(field => confirmed[field.name] !== baseline[field.name])) {
+        confirmed = null;
+        mode = "";
+        updateSetup();
+    }
+}
+
+populate({});
 
 function addAutomaticReading(value) {
 
@@ -195,7 +271,7 @@ function updateTable(automatic = false) {
   $("data-source").textContent = mode === "automatic" ? "Automatic readings"
     : samples + " samples + " + count + " manual";
   $("undo").disabled = !running || automatic || entries.length <= completedCount;
-  $("reading-unit").textContent = fields.twistUnit.value;
+  $("reading-unit").textContent = confirmed ? confirmed.twistUnit : fields.twistUnit.value;
   if (!count) {
     overview.innerHTML = sampleOverview.innerHTML;
   } else {
@@ -253,7 +329,7 @@ $("edit-parameters").addEventListener("click", () => {
 });
 $("new-test").addEventListener("click", () => {
   if (running || confirmed) return;
-  parameters.reset();
+  populate(baseline || {});
   parameters.querySelectorAll("input").forEach(input => { input.value = ""; });
   editParameters();
 });
@@ -270,14 +346,21 @@ parameters.addEventListener("submit", event => {
 
     const values = Object.fromEntries(new FormData(parameters));
 
-    bridge.save_parameters(JSON.stringify(values), function(parameterId) {
-
-        if (parameterId <= 0) {
-            alert("Failed to save test parameters.");
+    if (saving || !baseline) return;
+    saving = true;
+    bridge.save_parameters(JSON.stringify({ values, baseline }), function(payload) {
+        saving = false;
+        const result = JSON.parse(payload);
+        if (result.error) {
+            showSettingsError(result.error);
             return;
         }
+        showSettingsError("");
+        populate(result.values);
+        baseline = result.values;
+        const parameterId = result.id;
 
-        confirmed = values;
+        confirmed = Object.assign({}, result.values);
         confirmed.parameter_id = parameterId;
 
         console.log("Parameters saved successfully. ID:", parameterId);
@@ -364,7 +447,6 @@ $("home-start").addEventListener("click", () => {
   updateSetup();
   const manual = mode === "manual";
   sampleRows.forEach(row => {row.hidden = !manual;});
-  $("logout").disabled = true;
   $("test-screen").dataset.mode = mode;
   $("test-stop").disabled = false;
   $("test-status").textContent = "Running";
@@ -401,6 +483,7 @@ $("test-stop").addEventListener("click", () => {
   if (mode === "automatic" && bridge) {
     bridge.stop_automatic();
   }
+  reconcileConfirmation();
   updateSetup();
   $("home-start").focus();
 });
@@ -408,7 +491,6 @@ $("test-stop").addEventListener("click", () => {
 $("back-home").addEventListener("click", () => {
   if (running) return;
   selectRow(null);
-  $("logout").disabled = false;
   mode = "";
   updateSetup();
   $("home-status").parentElement.classList.add("stopped");
@@ -417,22 +499,3 @@ $("back-home").addEventListener("click", () => {
   entries.forEach(entry => { entry.row.hidden = false; });
   updateTable();
 });
-
-$("logout").addEventListener("click", () => {
-  if (running) return;
-  selectRow(null);
-  body.innerHTML = originalSamples;
-  sampleRows = Array.from(body.rows);
-  sampleRows.forEach(enableSelection);
-  sampleOverview.innerHTML = originalOverview;
-  entries.length = completedCount = 0;
-  confirmed = null;
-  mode = "";
-  parameters.reset();
-  updateSetup();
-  updateTable(true);
-  showScreen("login");
-  $("username").focus();
-});
-
-$("username").focus();

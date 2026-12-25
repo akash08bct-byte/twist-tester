@@ -250,3 +250,14 @@ html {scroll-padding-top:66px;}
   .workspace > .parameters {margin-bottom:16px;}
   .summary div:nth-child(n+3) {margin-top:18px;}
 }
+
+#settings-error {
+  position:fixed;
+  bottom:0;
+  left:0;
+  right:0;
+  background:#982323;
+  color:white;
+  padding:8px;
+  z-index:9999;
+}

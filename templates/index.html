@@ -13,7 +13,8 @@
 </head>
 
 <body>
-  <main id="login" class="login-screen">
+  <div id="settings-error" role="alert" hidden></div>
+  <main id="login" class="login-screen" hidden>
     <section class="login-box">
       <img class="brand-mark" src="../static/img/logo.png" alt="">
       <h1>Twist Tester</h1>
@@ -44,8 +45,7 @@
           row</button>
         <button id="test-stop" type="button" class="stop" disabled>Stop</button>
       </nav>
-      <div class="topbar-actions"><span id="operator-label">Operator &nbsp; <strong>admin</strong></span><button
-          id="logout" class="outline-light" type="button">Log out</button></div>
+      <div class="topbar-actions"><span id="operator-label">Operator &nbsp; <strong>admin</strong></span></div>
     </header>
 
     <main id="home" class="screen home-screen workspace">
@@ -56,47 +56,47 @@
         <form id="parameter-form">
           <fieldset id="parameter-fields">
             <div class="field-grid">
-              <label class="wide">Operator<input name="operator" pattern=".*\S.*" title="Enter a value" value="Admin"
+              <label class="wide">Operator<input name="operator" pattern=".*\S.*" title="Enter a value"
                   required></label>
-              <label>Department<input name="department" pattern=".*\S.*" title="Enter a value" value="Ring Frame"
+              <label>Department<input name="department" pattern=".*\S.*" title="Enter a value"
                   required></label>
-              <label>Machine No.<input name="machine" pattern=".*\S.*" title="Enter a value" value="RF1"
+              <label>Machine No.<input name="machine" pattern=".*\S.*" title="Enter a value"
                   required></label>
-              <label>Lot No.<input name="lot" pattern=".*\S.*" title="Enter a value" value="LOT001" required></label>
-              <label>No. of Tests<input name="tests" type="number" value="5" min="1" max="1000" step="1"
+              <label>Lot No.<input name="lot" pattern=".*\S.*" title="Enter a value" required></label>
+              <label>No. of Tests<input name="tests" type="number" min="1" max="1000" step="1"
                   required></label>
-              <label>Count Type<select name="countType">
-                  <option value="Ne">Ne (cotton)</option>
-                  <option value="Other">Other / unspecified</option>
+              <label>Count Type<select name="countType" required>
+                  <option value="Ne">Ne</option>
+                  <option value="Other">Other</option>
                 </select></label>
-              <label>Nominal Count<input name="nominalCount" type="number" value="20" min="0.001" step="any"
+              <label>Nominal Count<input name="nominalCount" type="number" min="0.001" step="any"
                   required></label>
-              <label>Nominal Twist<input name="nominalTwist" type="number" value="30" min="0" step="any"
+              <label>Nominal Twist<input name="nominalTwist" type="number" min="0" step="any"
                   required></label>
-              <label>Twist Unit<select name="twistUnit">
+              <label>Twist Unit<select name="twistUnit" required>
                   <option>TPI</option>
                   <option>TPM</option>
                 </select></label>
-              <label>Twist Constant<input name="twistConstant" type="number" value="0" step="any" required></label>
-              <label>Twist Wheel<input name="twistWheel" type="number" value="0" min="0" step="any" required></label>
-              <label>Elongation (mm)<input name="elongation" type="number" value="0" step="any" required></label>
-              <label>Specimen Length<input name="length" type="number" value="2" min="0.001" step="any"
+              <label>Twist Constant<input name="twistConstant" type="number" step="any" required></label>
+              <label>Twist Wheel<input name="twistWheel" type="number" min="0" step="any" required></label>
+              <label>Elongation (mm)<input name="elongation" type="number" step="any" required></label>
+              <label>Specimen Length<input name="length" type="number" min="0.001" step="any"
                   required></label>
-              <label>Length Unit<select name="lengthUnit">
+              <label>Length Unit<select name="lengthUnit" required>
                   <option>Inches</option>
                   <option>mm</option>
                   <option>cm</option>
                 </select></label>
-              <label>Direction<select name="direction">
+              <label>Direction<select name="direction" required>
                   <option>Z</option>
                   <option>S</option>
                 </select></label>
-              <label>Type of Yarn<select name="yarnType">
+              <label>Type of Yarn<select name="yarnType" required>
                   <option>Single</option>
                   <option>Plied</option>
                   <option>Other</option>
                 </select></label>
-              <label>Shift<select name="shift">
+              <label>Shift<select name="shift" required>
                   <option>A</option>
                   <option>B</option>
                   <option>C</option>
